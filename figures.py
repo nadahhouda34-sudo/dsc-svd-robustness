@@ -5,6 +5,7 @@ Usage (from the repository root):
 
 Figures:
     step 1  fig_step1_aif.png       gamma-variate AIF, fine grid vs sampled
+    step 2  fig_step2_tissue.png    tissue curves and residue functions
     (a)     fig_curves.png          AIF, tissue curve and noisy signal   (later)
     (b)     fig_bias_vs_snr.png     CBF bias vs SNR for several P        (later)
     (c)     fig_bias_variance.png   bias/variance trade-off vs P         (later)
@@ -18,7 +19,8 @@ import matplotlib.pyplot as plt
 
 import config as cfg
 from simulation import (fine_time_grid, gamma_variate_aif, gamma_variate_integral,
-                        gamma_variate_peak_time)
+                        gamma_variate_peak_time, residue_function, tissue_curve,
+                        tissue_curve_fine)
 
 # Colour-blind-safe categorical colours, used in a fixed order
 COLORS = ("#257de0", "#f47230", "#00b894", "#f2a600")
@@ -66,11 +68,42 @@ def fig_step1_aif():
     _save(fig, "fig_step1_aif.png")
 
 
+def fig_step2_tissue():
+    """Left: tissue curves vs CBV-scaled AIF. Right: k(t) = CBF·R(t), area = CBV."""
+    t_fine = fine_time_grid()
+    t_s = cfg.sample_times(cfg.DT_DEFAULT)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4))
+    for i, (name, p) in enumerate(cfg.TISSUES.items()):
+        cbv = cfg.cbv_ml_100g(p["CBF"], p["MTT"])
+        label = f"{name}: CBF {p['CBF']:g} mL/100 g/min, MTT {p['MTT']:g} s"
+        _, ct = tissue_curve_fine(tissue=name)
+        ax1.plot(t_fine, ct, color=COLORS[i], lw=2, label=label)
+        ax1.plot(t_s, tissue_curve(t_s, tissue=name), ls="none", marker=MARKERS[i],
+                 ms=4, color=COLORS[i])
+        ax1.plot(t_fine, cbv / 100 * gamma_variate_aif(t_fine), color=COLORS[i],
+                 lw=1, ls="--", alpha=0.8)
+        k = cfg.cbf_to_per_second(p["CBF"]) * residue_function(t_fine, p["MTT"])
+        ax2.plot(t_fine, k, color=COLORS[i], lw=2,
+                 label=f"{name}: area = CBV = {cbv:g} mL/100 g")
+        ax2.fill_between(t_fine, k, color=COLORS[i], alpha=0.12, lw=0)
+    ax1.plot([], [], color="0.4", ls="--", lw=1, label="AIF × CBV (same area)")
+    ax1.set_xlim(0, 60)
+    _style(ax1, "time t (s)", "tissue concentration C_t(t) (a.u.)",
+           f"Tissue curves (lines: fine grid, dots: Δt = {cfg.DT_DEFAULT:g} s)")
+    ax1.legend(frameon=False, fontsize=8)
+    ax2.set_xlim(0, 30)
+    _style(ax2, "time since arrival t (s)", "k(t) = CBF·R(t) (s⁻¹)",
+           "Flow-scaled residue function (what the SVD must recover)")
+    ax2.legend(frameon=False, fontsize=8)
+    _save(fig, "fig_step2_tissue.png")
+
+
 def main():
     """Create the output folders, then build every figure."""
     os.makedirs(cfg.FIG_DIR, exist_ok=True)
     os.makedirs(cfg.RESULTS_DIR, exist_ok=True)
     fig_step1_aif()
+    fig_step2_tissue()
 
 
 if __name__ == "__main__":
