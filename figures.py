@@ -8,8 +8,10 @@ Figures:
     step 2  fig_step2_tissue.png    tissue curves and residue functions
     step 5  fig_step5_residue.png   noise-free sSVD: rectangle vs trapezoid matrix
     (a)     fig_curves.png          AIF, tissue curve and noisy signal   (step 3)
-    (b)     fig_bias_vs_snr.png     CBF bias vs SNR for several P        (later)
-    (c)     fig_bias_variance.png   bias/variance trade-off vs P         (later)
+    (b)     fig_bias_vs_snr.png     CBF bias vs SNR for several P        (step 6)
+    (c)     fig_bias_variance.png   bias/variance trade-off vs P         (step 6)
+
+The Monte-Carlo tables (results/*.csv) are recomputed first (~1 s).
 """
 
 import os
@@ -20,6 +22,8 @@ import matplotlib.pyplot as plt
 
 import config as cfg
 from deconvolution import convolution_matrix, deconvolve, ssvd_pseudo_inverse
+import monte_carlo as mc
+import numpy as np
 from simulation import (fine_time_grid, gamma_variate_aif, gamma_variate_integral,
                         gamma_variate_peak_time, residue_function, tissue_curve,
                         tissue_curve_fine, add_noise, concentration_to_signal)
@@ -158,6 +162,66 @@ def fig_step5_residue():
     _save(fig, "fig_step5_residue.png")
 
 
+# Ordered (sequential) blues for the ordered parameter P, light -> dark
+P_RAMP = ("#84b9f3", "#519ced", "#257de0", "#1b64be", "#0f4a96", "#0e3d7e")
+
+
+def fig_bias_vs_snr(rows, dt=cfg.DT_DEFAULT):
+    """Key figure (b): relative CBF bias vs SNR, one line per threshold P."""
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+    for ax, tissue in zip(axes, cfg.TISSUES):
+        for i, p in enumerate(cfg.P_VALUES):
+            sub = mc.select(rows, tissue=tissue, dt=float(dt), P=float(p))
+            snr = [r["snr"] for r in sub]
+            ax.plot(snr, [r["CBF_bias_pct"] for r in sub], marker="o", ms=5, lw=2,
+                    color=P_RAMP[i], label=f"P = {p:g}")
+        ax.axhline(0, color="0.3", lw=1)
+        ax.set_xscale("log")
+        ax.set_xticks(cfg.SNR_VALUES, [str(v) for v in cfg.SNR_VALUES])
+        ax.minorticks_off()
+        c = cfg.TISSUES[tissue]
+        _style(ax, "SNR = S0/σ", "CBF relative bias (%)",
+               f"{tissue} (CBF {c['CBF']:g}, MTT {c['MTT']:g} s), Δt = {dt:g} s")
+    axes[0].legend(frameon=False, fontsize=8, title="threshold", title_fontsize=8)
+    fig.suptitle(f"sSVD ({cfg.MATRIX_SCHEME} matrix): mean of {cfg.N_REALIZATIONS} "
+                 "realisations per point", x=0.06, ha="left", fontsize=10, color="0.35")
+    _save(fig, "fig_bias_vs_snr.png")
+
+
+def fig_bias_variance(rows, dt=cfg.DT_DEFAULT):
+    """Key figure (c): bias/variance trade-off. Each line = one SNR, points = P values.
+
+    Grey arcs are iso-RMSE lines, RMSE^2 ≈ bias^2 + (CV·mean/true)^2.
+    The star marks the P with the lowest RMSE for that SNR.
+    """
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.5))
+    for ax, tissue in zip(axes, cfg.TISSUES):
+        xmax = 5.0
+        for i, snr in enumerate(cfg.SNR_VALUES):
+            sub = mc.select(rows, tissue=tissue, dt=float(dt), snr=snr)
+            bias = np.array([r["CBF_bias_pct"] for r in sub])
+            cv = np.array([r["CBF_cv_pct"] for r in sub])
+            ax.plot(bias, cv, marker=MARKERS[i], ms=6, lw=1.5, color=COLORS[i],
+                    label=f"SNR = {snr}")
+            best = int(np.argmin([r["CBF_rmse_pct"] for r in sub]))
+            ax.plot(bias[best], cv[best], marker="*", ms=15, color=COLORS[i],
+                    markeredgecolor="white", zorder=5)
+            if i == 0:
+                for b, c, r in zip(bias, cv, sub):
+                    ax.annotate(f"P={r['P']:g}", (b, c), xytext=(4, 4),
+                                textcoords="offset points", fontsize=7, color="0.35")
+            xmax = max(xmax, np.abs(bias).max())
+        theta = np.linspace(0, np.pi, 200)
+        for rad in (10, 20, 30, 40):
+            ax.plot(rad * np.cos(theta), rad * np.sin(theta), color="0.75", lw=0.8, ls="--")
+        ax.axvline(0, color="0.3", lw=1)
+        ax.set_ylim(0, None)
+        _style(ax, "CBF relative bias (%)", "CBF coefficient of variation (%)",
+               f"{tissue}, Δt = {dt:g} s  (★ = lowest RMSE)")
+    axes[0].legend(frameon=False, fontsize=8, loc="upper right")
+    _save(fig, "fig_bias_variance.png")
+
+
 def main():
     """Create the output folders, then build every figure."""
     os.makedirs(cfg.FIG_DIR, exist_ok=True)
@@ -166,6 +230,13 @@ def main():
     fig_step2_tissue()
     fig_step5_residue()
     fig_curves()
+    rows = mc.run_study()                                   # Gaussian noise (main study)
+    mc.run_study(noise_model="rician",
+                 path=os.path.join(cfg.RESULTS_DIR, "mc_results_rician.csv"))
+    mc.run_study(scheme="rectangle",
+                 path=os.path.join(cfg.RESULTS_DIR, "mc_results_rectangle.csv"))
+    fig_bias_vs_snr(rows)
+    fig_bias_variance(rows)
 
 
 if __name__ == "__main__":

@@ -94,13 +94,17 @@ def perfusion_parameters(k, ct, ca):
     CBF = max(k)                   -> mL/100 g/min
     CBV = Σ C_t / Σ C_a            -> mL/100 g  (Δt cancels in the ratio)
     MTT = CBV / CBF                -> s         (central volume theorem)
+
+    A non-positive CBF (possible for pure-noise curves at very low SNR) gives
+    MTT = NaN: such a 'voxel' is physically meaningless and is counted as a failure.
     """
     cbf_s = np.max(k, axis=-1)                                   # s^-1
     cbv_frac = np.sum(ct, axis=-1) / np.sum(ca)                  # mL/mL
     return {
         "CBF": cfg.cbf_to_ml_100g_min(cbf_s),
         "CBV": 100.0 * cbv_frac / cfg.TISSUE_DENSITY,
-        "MTT": cbv_frac / cbf_s,
+        "MTT": np.divide(cbv_frac, cbf_s, out=np.full(np.shape(cbf_s), np.nan),
+                         where=cbf_s > 0),
     }
 
 
