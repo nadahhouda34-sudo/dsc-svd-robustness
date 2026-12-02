@@ -104,5 +104,19 @@ def select(rows, **criteria):
     return [r for r in rows if match(r)]
 
 
+def print_summary(rows, dt=cfg.DT_DEFAULT):
+    """Headline numbers quoted in the README (Δt = 1 s): optimal P and P = 0.2."""
+    print(f"\nHeadline results, Δt = {dt:g} s, {rows[0]['scheme']} matrix, {rows[0]['noise']} noise")
+    print("tissue   SNR | P_opt  CBF_RMSE%  CBF_bias% | P=0.2: CBF_bias%  CBF_CV%  CBV_bias%  MTT_bias%")
+    for tissue in cfg.TISSUES:
+        for snr in cfg.SNR_VALUES:
+            sub = select(rows, tissue=tissue, snr=snr, dt=float(dt))
+            best = min(sub, key=lambda r: r["CBF_rmse_pct"])
+            ref = select(sub, P=0.2)[0]
+            print(f"{tissue:8s} {snr:4d} | {best['P']:5.2f} {best['CBF_rmse_pct']:9.1f} "
+                  f"{best['CBF_bias_pct']:10.1f} | {ref['CBF_bias_pct']:15.1f} {ref['CBF_cv_pct']:8.1f}"
+                  f" {ref['CBV_bias_pct']:10.1f} {ref['MTT_bias_pct']:10.1f}")
+
+
 if __name__ == "__main__":
-    run_study()
+    print_summary(run_study())
