@@ -113,3 +113,46 @@ def tissue_curve(t, cbf=None, mtt=None, tissue=cfg.TISSUE_DEFAULT):
     """
     t_fine, ct_fine = tissue_curve_fine(cbf, mtt, tissue)
     return np.interp(t, t_fine, ct_fine)
+
+
+# ---------------------------------------------------------------------------
+# Step 3 - MR signal and noise
+# ---------------------------------------------------------------------------
+def calibrate_relaxivity(drop=cfg.PEAK_SIGNAL_DROP, tissue=cfg.TISSUE_DEFAULT, te=cfg.TE):
+    """Effective relaxivity k [s^-1 per a.u.] giving a fractional signal `drop` at the tissue peak.
+
+    S_min/S0 = exp(-TE k max(C_t)) = 1 - drop  =>  k = -ln(1 - drop) / (TE max(C_t))
+    The concentration unit is arbitrary, so k is the only link between
+    'concentration' and 'ΔR2*': ΔR2*(t) = k C(t)  [s^-1].
+    """
+    _, ct = tissue_curve_fine(tissue=tissue)
+    return -np.log(1.0 - drop) / (te * ct.max())
+
+
+def concentration_to_signal(c, k=None, te=cfg.TE, s0=cfg.S0):
+    """Noise-free GRE signal S(t) = S0 exp(-TE k C(t))  [a.u.]."""
+    k = calibrate_relaxivity() if k is None else k
+    return s0 * np.exp(-te * k * np.asarray(c, dtype=float))
+
+
+def add_noise(s, snr, rng, n_realizations=None, model=cfg.NOISE_MODEL, s0=cfg.S0):
+    """Add noise to a signal. SNR is defined as S0 / sigma.
+
+    Parameters
+    ----------
+    s : array (N,), noise-free signal [a.u.]
+    snr : float, S0 / sigma (sigma = std of the Gaussian noise per channel)
+    rng : numpy Generator (fixed seed, see config.rng_for_condition)
+    n_realizations : int or None. If given, returns an array (n_realizations, N)
+    model : "gaussian"  ->  S + n
+            "rician"    ->  |S + n_re + i n_im|  (magnitude image)
+    """
+    sigma = s0 / snr
+    shape = np.shape(s) if n_realizations is None else (n_realizations, len(s))
+    if model == "gaussian":
+        return s + sigma * rng.standard_normal(shape)
+    if model == "rician":
+        real = s + sigma * rng.standard_normal(shape)
+        imag = sigma * rng.standard_normal(shape)
+        return np.hypot(real, imag)
+    raise ValueError(f"unknown noise model: {model!r}")

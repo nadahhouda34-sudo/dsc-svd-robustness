@@ -6,7 +6,7 @@ Usage (from the repository root):
 Figures:
     step 1  fig_step1_aif.png       gamma-variate AIF, fine grid vs sampled
     step 2  fig_step2_tissue.png    tissue curves and residue functions
-    (a)     fig_curves.png          AIF, tissue curve and noisy signal   (later)
+    (a)     fig_curves.png          AIF, tissue curve and noisy signal   (step 3)
     (b)     fig_bias_vs_snr.png     CBF bias vs SNR for several P        (later)
     (c)     fig_bias_variance.png   bias/variance trade-off vs P         (later)
 """
@@ -20,7 +20,7 @@ import matplotlib.pyplot as plt
 import config as cfg
 from simulation import (fine_time_grid, gamma_variate_aif, gamma_variate_integral,
                         gamma_variate_peak_time, residue_function, tissue_curve,
-                        tissue_curve_fine)
+                        tissue_curve_fine, add_noise, concentration_to_signal)
 
 # Colour-blind-safe categorical colours, used in a fixed order
 COLORS = ("#257de0", "#f47230", "#00b894", "#f2a600")
@@ -98,12 +98,48 @@ def fig_step2_tissue():
     _save(fig, "fig_step2_tissue.png")
 
 
+def fig_curves():
+    """Key figure (a): AIF, GM-like tissue curve and the noisy MR signal."""
+    t_fine = fine_time_grid()
+    t_s = cfg.sample_times(cfg.DT_DEFAULT)
+    _, ct_fine = tissue_curve_fine()
+    s_fine = concentration_to_signal(ct_fine)
+    s_clean = concentration_to_signal(tissue_curve(t_s))
+    baseline_end = cfg.AIF_T0 - cfg.BASELINE_MARGIN
+
+    fig, axes = plt.subplots(1, 3, figsize=(14, 4))
+    ax = axes[0]
+    ax.plot(t_fine, gamma_variate_aif(t_fine), color="0.2", lw=2)
+    _style(ax, "time t (s)", "C_a(t) (a.u.)", "1. Arterial input function")
+    ax = axes[1]
+    ax.plot(t_fine, ct_fine, color=COLORS[0], lw=2)
+    _style(ax, "time t (s)", "C_t(t) (a.u.)",
+           f"2. GM-like tissue (≈{100 * ct_fine.max():.1f} % of AIF peak)")
+    ax = axes[2]
+    ax.axvspan(0, baseline_end, color="0.9", lw=0)
+    ax.text(baseline_end / 2, cfg.S0 * 1.43, "baseline\n(S0 estimate)", ha="center",
+            va="top", fontsize=8, color="0.35")
+    for i, snr in enumerate((10, 50)):
+        noisy = add_noise(s_clean, snr, cfg.rng_for_condition(99, i))
+        ax.plot(t_s, noisy, ls="-", lw=0.8, marker=MARKERS[i + 1], ms=4,
+                color=COLORS[i + 1], label=f"noisy, SNR = {snr}")
+    ax.plot(t_fine, s_fine, color="0.2", lw=2, label="noise-free")
+    ax.set_ylim(0.3, 1.45)
+    _style(ax, "time t (s)", "signal S(t) / S0",
+           f"3. GRE signal, TE = {cfg.TE * 1e3:g} ms, {100 * cfg.PEAK_SIGNAL_DROP:g} % drop")
+    ax.legend(frameon=False, fontsize=8, loc="lower right")
+    for ax in axes:
+        ax.set_xlim(0, 60)
+    _save(fig, "fig_curves.png")
+
+
 def main():
     """Create the output folders, then build every figure."""
     os.makedirs(cfg.FIG_DIR, exist_ok=True)
     os.makedirs(cfg.RESULTS_DIR, exist_ok=True)
     fig_step1_aif()
     fig_step2_tissue()
+    fig_curves()
 
 
 if __name__ == "__main__":
