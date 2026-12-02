@@ -64,6 +64,10 @@ NOISE_MODEL = "gaussian"  # "gaussian" or "rician"
 # ---------------------------------------------------------------------------
 P_VALUES = (0.05, 0.10, 0.15, 0.20, 0.30, 0.40)  # truncation threshold, fraction of sigma_max
 P_VALIDATION = 1e-3       # very small threshold for the noise-free validation test
+MATRIX_SCHEME = "trapezoid"   # "trapezoid" (main study) or "rectangle" (textbook sSVD)
+                              # rectangle: A[i,j] = Δt·C_a(t_i - t_j)
+                              # trapezoid: same, with half weight on the j = 0 column,
+                              # i.e. trapezoidal rule for ∫ C_a(t_i - s) k(s) ds
 
 # ---------------------------------------------------------------------------
 # 7. Monte-Carlo and reproducibility

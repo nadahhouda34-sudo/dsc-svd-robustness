@@ -6,6 +6,7 @@ Usage (from the repository root):
 Figures:
     step 1  fig_step1_aif.png       gamma-variate AIF, fine grid vs sampled
     step 2  fig_step2_tissue.png    tissue curves and residue functions
+    step 5  fig_step5_residue.png   noise-free sSVD: rectangle vs trapezoid matrix
     (a)     fig_curves.png          AIF, tissue curve and noisy signal   (step 3)
     (b)     fig_bias_vs_snr.png     CBF bias vs SNR for several P        (later)
     (c)     fig_bias_variance.png   bias/variance trade-off vs P         (later)
@@ -18,6 +19,7 @@ matplotlib.use("Agg")                     # file output only, no window needed
 import matplotlib.pyplot as plt
 
 import config as cfg
+from deconvolution import convolution_matrix, deconvolve, ssvd_pseudo_inverse
 from simulation import (fine_time_grid, gamma_variate_aif, gamma_variate_integral,
                         gamma_variate_peak_time, residue_function, tissue_curve,
                         tissue_curve_fine, add_noise, concentration_to_signal)
@@ -133,12 +135,36 @@ def fig_curves():
     _save(fig, "fig_curves.png")
 
 
+def fig_step5_residue():
+    """Noise-free k(t) recovered by sSVD, rectangle vs trapezoid matrix (GM-like, Δt = 1 s)."""
+    dt = cfg.DT_DEFAULT
+    t = cfg.sample_times(dt)
+    ca, ct = gamma_variate_aif(t), tissue_curve(t)
+    p = cfg.TISSUES[cfg.TISSUE_DEFAULT]
+    t_fine = fine_time_grid()
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4), sharey=True)
+    for ax, scheme in zip(axes, ("rectangle", "trapezoid")):
+        ax.plot(t_fine, p["CBF"] * residue_function(t_fine, p["MTT"]), color="0.2", lw=2,
+                label=f"true k(t), CBF = {p['CBF']:g}")
+        for i, thr in enumerate((cfg.P_VALIDATION, 0.2)):
+            a_pinv, n_kept = ssvd_pseudo_inverse(convolution_matrix(ca, dt, scheme), thr)
+            k = cfg.cbf_to_ml_100g_min(deconvolve(ct, a_pinv))
+            ax.plot(t, k, marker=MARKERS[i], ms=5, lw=1.2, color=COLORS[i],
+                    label=f"sSVD, P = {thr:g} ({n_kept} σ kept), max = {k.max():.1f}")
+        ax.set_xlim(0, 30)
+        _style(ax, "time since arrival t (s)", "k(t) = CBF·R(t) (mL/100 g/min)" if scheme == "rectangle" else "",
+               f"{scheme} matrix, noise-free, Δt = {dt:g} s")
+        ax.legend(frameon=False, fontsize=8)
+    _save(fig, "fig_step5_residue.png")
+
+
 def main():
     """Create the output folders, then build every figure."""
     os.makedirs(cfg.FIG_DIR, exist_ok=True)
     os.makedirs(cfg.RESULTS_DIR, exist_ok=True)
     fig_step1_aif()
     fig_step2_tissue()
+    fig_step5_residue()
     fig_curves()
 
 
